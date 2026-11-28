@@ -18,10 +18,10 @@ class TVPlayerApp : PyApplication(), ImageLoaderFactory {
             .build()
         return ImageLoader.Builder(this)
             .okHttpClient(dohOkHttp)
-            .diskCache(null) // Полностью отключаем дисковый кэш
+            .diskCache(null)
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizeBytes(8 * 1024 * 1024) // 8 МБ для ~1000 картинок
+                    .maxSizeBytes(8 * 1024 * 1024)
                     .build()
             }
             .build()

@@ -18,7 +18,9 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.tvplayer.app.databinding.ActivityMainBinding
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.util.Calendar
@@ -31,11 +33,12 @@ class MainActivity : BaseActivity() {
     private var backPressedTime: Long = 0
     private var needScrollOnResume = false
     private val clockHandler = Handler(Looper.getMainLooper())
-    private val clockRunnable = object : Runnable {
+    
+    private val uiUpdater = object : Runnable {
         override fun run() {
             val cal = Calendar.getInstance()
             b.txtClock.text = String.format("%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
-            clockHandler.postDelayed(this, 1000)
+            clockHandler.postDelayed(this, 15000) // Обновляем сеть и часы реже (раз в 15с)
         }
     }
 
@@ -45,11 +48,7 @@ class MainActivity : BaseActivity() {
         b = ActivityMainBinding.inflate(layoutInflater); setContentView(b.root)
         b.recycler.layoutManager = LinearLayoutManager(this)
 
-        // Принудительно удаляем папку с кэшем картинок при старте
         File(cacheDir, "image_cache").deleteRecursively()
-        CrashLogger.info("MainActivity", "Папка image_cache принудительно удалена (кэш отключен)")
-
-        // Очистка 1 раз при старте главного экрана
         CacheManager.maybeCleanup(this)
 
         b.btnRefresh.setOnClickListener {
@@ -85,7 +84,19 @@ class MainActivity : BaseActivity() {
         })
 
         loadInitial()
-        clockHandler.post(clockRunnable)
+        
+        lifecycleScope.launch(Dispatchers.IO) {
+            val ping = NetworkUtils.ping()
+            val speed = NetworkUtils.measureSpeed()
+            withContext(Dispatchers.Main) {
+                if (ping > 0) {
+                    b.txtNetwork.text = String.format("📶 %.0fМбит / %dмс", speed, ping)
+                } else {
+                    b.txtNetwork.text = "📶 --"
+                }
+            }
+        }
+        clockHandler.post(uiUpdater)
     }
 
     override fun onResume() {
@@ -97,7 +108,7 @@ class MainActivity : BaseActivity() {
     }
 
     override fun onDestroy() {
-        clockHandler.removeCallbacks(clockRunnable)
+        clockHandler.removeCallbacks(uiUpdater)
         super.onDestroy()
     }
 
@@ -127,8 +138,7 @@ class MainActivity : BaseActivity() {
     private fun loadInitial() {
         val cached = ChannelCache.load(this)
         if (cached != null && cached.isNotEmpty()) {
-            allChannels = cached
-            updateView(scrollToLast = true)
+            applyDeadFilterAndShow(cached, scrollToLast = true)
             if (ChannelCache.isFresh(this)) {
                 CrashLogger.info("MainActivity", "Кэш свежий (<24ч), VK не дёргаем")
                 return
@@ -140,6 +150,23 @@ class MainActivity : BaseActivity() {
             b.progress.visibility = View.VISIBLE
             loadFromNetwork(forceRefresh = false)
         }
+    }
+
+    private fun applyDeadFilterAndShow(channels: List<Channel>, scrollToLast: Boolean) {
+        val now = System.currentTimeMillis()
+        val deadKeys = prefs.all.filter { (k, v) -> k.startsWith("dead_") && v is Long && now - v < 24*60*60*1000 }
+        val deadUrls = deadKeys.keys.map { it.removePrefix("dead_") }
+        // Удаляем старые записи
+        val editor = prefs.edit()
+        var cleaned = false
+        prefs.all.filter { (k, v) -> k.startsWith("dead_") && v is Long && now - v >= 24*60*60*1000 }.forEach {
+            editor.remove(it.key)
+            cleaned = true
+        }
+        if (cleaned) editor.apply()
+
+        allChannels = channels.filter { !deadUrls.contains(it.url) }
+        updateView(scrollToLast)
     }
 
     private fun loadFromNetwork(forceRefresh: Boolean) {
@@ -178,7 +205,6 @@ class MainActivity : BaseActivity() {
                 b.progress.visibility = View.GONE
                 if (fresh.isNotEmpty()) {
                     val changed = fresh.size != allChannels.size || fresh.zip(allChannels).any { it.first.url != it.second.url }
-                    allChannels = fresh
                     ChannelCache.save(this@MainActivity, fresh)
 
                     val currentFavs = prefs.getStringSet("favorites", emptySet())?.toMutableSet() ?: mutableSetOf()
@@ -191,7 +217,7 @@ class MainActivity : BaseActivity() {
                     }
 
                     if (changed || forceRefresh || b.recycler.adapter == null) {
-                        updateView(scrollToLast = forceRefresh)
+                        applyDeadFilterAndShow(fresh, scrollToLast = forceRefresh)
                     }
                 } else {
                     b.error.text = "Не удалось загрузить каналы."

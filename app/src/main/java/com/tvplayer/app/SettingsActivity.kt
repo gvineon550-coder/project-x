@@ -59,6 +59,7 @@ class SettingsActivity : BaseActivity() {
         b.btnCheckUpdate.setOnClickListener { checkUpdate() }
         b.btnCheckDoh.setOnClickListener { runDohDiagnostics() }
         b.btnToggleDoh.setOnClickListener { toggleDoh() }
+        b.btnSpeedTest.setOnClickListener { runSpeedTest() }
 
         b.btnClearCache.setOnClickListener {
             StreamCache.clearAll(this)
@@ -101,6 +102,19 @@ class SettingsActivity : BaseActivity() {
         b.btnExitApp.setOnClickListener {
             CrashLogger.info("Settings", "Полный выход")
             exitApp()
+        }
+    }
+
+    private fun runSpeedTest() {
+        b.txtSpeedTestResult.text = "⏳ Замер скорости..."
+        lifecycleScope.launch {
+            val ping = withContext(Dispatchers.IO) { NetworkUtils.ping() }
+            val speed = withContext(Dispatchers.IO) { NetworkUtils.measureSpeed() }
+            if (ping > 0) {
+                b.txtSpeedTestResult.text = String.format("📶 Скорость: %.1f Мбит/с\n⏱ Пинг: %d мс", speed, ping)
+            } else {
+                b.txtSpeedTestResult.text = "❌ Ошибка сети (нет пинга)"
+            }
         }
     }
 

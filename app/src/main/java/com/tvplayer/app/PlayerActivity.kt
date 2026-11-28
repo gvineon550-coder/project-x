@@ -4,6 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Bundle
 import android.os.CountDownTimer
 import android.os.Handler
@@ -24,7 +28,10 @@ import androidx.media3.common.Tracks
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -52,11 +59,38 @@ class PlayerActivity : BaseActivity() {
     private var lastPlayerPosition = -1L
     private var sessionStartTime = 0L
     private var debugUpdater: Runnable? = null
+    private var networkUpdater: Runnable? = null
+    private var currentSpeedMbps = 0.0
+    private var isWaitingForNetwork = false
+    private var isFavFilterActive = false
+
+    private val cm by lazy { getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            if (isWaitingForNetwork) {
+                runOnUiThread {
+                    isWaitingForNetwork = false
+                    b.bufferingText.text = "⏳ Переподключение..."
+                    urls.getOrNull(currentIndex)?.let { StreamCache.invalidate(this@PlayerActivity, it) }
+                    startPlayback()
+                }
+            }
+        }
+        override fun onLost(network: Network) {
+            runOnUiThread {
+                isWaitingForNetwork = true
+                b.bufferingText.text = "📡 Ожидание сети..."
+                b.bufferingText.visibility = View.VISIBLE
+                player?.playWhenReady = false
+                handler.removeCallbacks(stallChecker)
+            }
+        }
+    }
 
     private val hideControlsRunnable = Runnable {
         b.controlsOverlay.visibility = View.GONE
         b.rightControls.visibility = View.GONE
-        b.btnSleepTimer.visibility = View.GONE
+        b.topCenterControls.visibility = View.GONE
         b.leftControls.visibility = View.GONE
         b.btnBug.visibility = View.GONE
     }
@@ -96,6 +130,11 @@ class PlayerActivity : BaseActivity() {
 
         setupFocusHighlight()
 
+        val networkRequest = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        try { cm.registerNetworkCallback(networkRequest, networkCallback) } catch (_: Exception) {}
+
         names = intent.getStringArrayListExtra("names") ?: emptyList()
         urls = intent.getStringArrayListExtra("urls") ?: emptyList()
         currentIndex = intent.getIntExtra("index", 0)
@@ -108,15 +147,9 @@ class PlayerActivity : BaseActivity() {
         b.btnAspect.setOnClickListener { toggleAspect(); resetHideTimeout() }
         b.btnShowLog.setOnClickListener { showLogDialog() }
         
-        // Жучок работает как toggle
         b.btnBug.setOnClickListener {
-            if (b.debugPanel.visibility == View.VISIBLE) {
-                hideDebugPanel()
-            } else {
-                showDebugPanel()
-            }
+            if (b.debugPanel.visibility == View.VISIBLE) hideDebugPanel() else showDebugPanel()
         }
-
         b.btnDebugClose.setOnClickListener { hideDebugPanel() }
         b.btnDebugRefresh.setOnClickListener {
             b.debugText.text = buildDebugText()
@@ -127,6 +160,15 @@ class PlayerActivity : BaseActivity() {
             clipboard.setPrimaryClip(ClipData.newPlainText("debug", b.debugText.text))
             Toast.makeText(this, "Скопировано", Toast.LENGTH_SHORT).show()
         }
+
+        b.btnFavFilterPlayer.setOnClickListener {
+            isFavFilterActive = !isFavFilterActive
+            b.btnFavFilterPlayer.text = if (isFavFilterActive) "★ Избранное" else "☆ Избранное"
+            b.btnFavFilterPlayer.setTextColor(if (isFavFilterActive) Color.parseColor("#FFEB3B") else Color.parseColor("#FF8A8D93"))
+            showChannelList()
+        }
+        
+        startNetworkUpdater()
     }
 
     override fun onResume() {
@@ -140,6 +182,41 @@ class PlayerActivity : BaseActivity() {
         if (b.debugPanel.visibility == View.VISIBLE) hideDebugPanel()
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        CrashLogger.info("Player", "Закрытие")
+        stopDebugUpdater()
+        stopNetworkUpdater()
+        try { cm.unregisterNetworkCallback(networkCallback) } catch (_: Exception) {}
+        handler.removeCallbacksAndMessages(null); sleepTimer?.cancel(); player?.release(); player = null
+    }
+
+    private fun startNetworkUpdater() {
+        stopNetworkUpdater()
+        networkUpdater = object : Runnable {
+            override fun run() {
+                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val ping = NetworkUtils.ping()
+                    val speed = NetworkUtils.measureSpeed()
+                    withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        if (ping > 0) {
+                            b.txtNetwork.text = String.format("📶 %.0fМбит / %dмс", speed, ping)
+                        } else {
+                            b.txtNetwork.text = "📶 --"
+                        }
+                    }
+                }
+                handler.postDelayed(this, 15000)
+            }
+        }
+        handler.post(networkUpdater!!)
+    }
+
+    private fun stopNetworkUpdater() {
+        networkUpdater?.let { handler.removeCallbacks(it) }
+        networkUpdater = null
+    }
+
     private fun currentClock(): String {
         val cal = Calendar.getInstance()
         val h = cal.get(Calendar.HOUR_OF_DAY)
@@ -151,9 +228,8 @@ class PlayerActivity : BaseActivity() {
         b.debugPanel.visibility = View.VISIBLE
         b.controlsOverlay.visibility = View.GONE
         b.rightControls.visibility = View.GONE
-        b.btnSleepTimer.visibility = View.GONE
+        b.topCenterControls.visibility = View.GONE
         b.leftControls.visibility = View.GONE
-        // btnBug не скрываем, чтобы можно было нажать второй раз
         b.debugText.text = buildDebugText()
         b.btnDebugClose.requestFocus()
         startDebugUpdater()
@@ -210,7 +286,8 @@ class PlayerActivity : BaseActivity() {
                     if (idx != null) {
                         val fmt = vg.getTrackFormat(idx)
                         val fps = if (fmt.frameRate > 0) fmt.frameRate.toInt() else 0
-                        sb.appendLine("  ${fmt.width}×${fmt.height} @${fps}fps · ${fmt.bitrate/1000} kbps")
+                        val bitrateStr = if (fmt.bitrate > 0) "${fmt.bitrate/1000} kbps" else String.format("%.1f Mbps (real)", currentSpeedMbps)
+                        sb.appendLine("  ${fmt.width}×${fmt.height} @${fps}fps · $bitrateStr")
                         sb.appendLine("  video: ${fmt.codecs ?: "?"}")
                     }
                 }
@@ -329,6 +406,7 @@ class PlayerActivity : BaseActivity() {
 
     override fun exitApp() {
         stopDebugUpdater()
+        stopNetworkUpdater()
         handler.removeCallbacksAndMessages(null)
         sleepTimer?.cancel()
         player?.release()
@@ -445,11 +523,14 @@ class PlayerActivity : BaseActivity() {
     }
 
     private fun showChannelList() {
+        val favs = getSharedPreferences("tvplayer", MODE_PRIVATE).getStringSet("favorites", emptySet()) ?: emptySet()
         val channels = names.mapIndexed { i, n -> Channel(n, urls.getOrNull(i) ?: "", "") }
+            .filter { !isFavFilterActive || favs.contains(it.url) }
+
         b.channelListPanel.visibility = View.VISIBLE
         b.controlsOverlay.visibility = View.GONE
         b.rightControls.visibility = View.GONE
-        b.btnSleepTimer.visibility = View.GONE
+        b.topCenterControls.visibility = View.GONE
         b.leftControls.visibility = View.GONE
         b.btnBug.visibility = View.GONE
         b.channelListRecycler.layoutManager = LinearLayoutManager(this)
@@ -458,8 +539,16 @@ class PlayerActivity : BaseActivity() {
             if (idx >= 0) { currentIndex = idx; retryCount = 0; hasBeenReady = false; startPlayback() }
             b.channelListPanel.visibility = View.GONE
         }
-        b.channelListRecycler.scrollToPosition(currentIndex)
-        b.channelListRecycler.post { b.channelListRecycler.findViewHolderForAdapterPosition(currentIndex)?.itemView?.requestFocus() }
+        
+        // Прокручиваем к текущему каналу (если он в фильтре)
+        val currentUrl = urls.getOrNull(currentIndex)
+        val listPos = channels.indexOfFirst { it.url == currentUrl }
+        if (listPos >= 0) {
+            b.channelListRecycler.scrollToPosition(listPos)
+            b.channelListRecycler.post { b.channelListRecycler.findViewHolderForAdapterPosition(listPos)?.itemView?.requestFocus() }
+        } else {
+            b.channelListRecycler.post { b.btnFavFilterPlayer.requestFocus() } // Если текущего нет в избранном, фокус на кнопку фильтра
+        }
     }
 
     private fun switchChannel(direction: Int) {
@@ -479,7 +568,6 @@ class PlayerActivity : BaseActivity() {
         handler.postDelayed(hideChannelOverlayRunnable, 3000)
         b.errorLayout.visibility = View.GONE
         
-        // Показываем загрузку мгновенно при переключении
         b.bufferingText.visibility = View.VISIBLE
         b.progress.visibility = View.GONE
 
@@ -495,8 +583,6 @@ class PlayerActivity : BaseActivity() {
         }
         lifecycleScope.launch {
             val direct = StreamResolver.resolve(channelUrl)
-            
-            // Мгновенно очищаем временные файлы yt-dlp
             CacheManager.cleanYtdlpTemp(this@PlayerActivity)
 
             if (direct.startsWith("ERROR")) {
@@ -530,12 +616,22 @@ class PlayerActivity : BaseActivity() {
         player?.release()
         handler.removeCallbacks(stallChecker)
         lastPlayerPosition = -1L
+        currentSpeedMbps = 0.0
         val dataSource = buildHttpDataSource()
         val loadControl = DefaultLoadControl.Builder().setBufferDurationsMs(10000, 30000, 1500, 3000).build()
         trackSelector = DefaultTrackSelector(this)
         player = ExoPlayer.Builder(this).setTrackSelector(trackSelector).setLoadControl(loadControl).build().apply {
             setMediaSource(HlsMediaSource.Factory(dataSource).createMediaSource(MediaItem.fromUri(m3u8)))
             playWhenReady = true; prepare()
+            addAnalyticsListener(object : AnalyticsListener {
+                override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) {
+                    val elapsed = loadEventInfo.loadDurationMs
+                    val bytes = loadEventInfo.bytesLoaded
+                    if (elapsed > 0 && bytes > 0) {
+                        currentSpeedMbps = (bytes * 8.0 / 1000.0 / 1000.0) / (elapsed / 1000.0)
+                    }
+                }
+            })
             addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) {
                     when (state) {
@@ -628,11 +724,20 @@ class PlayerActivity : BaseActivity() {
             val details = errorText ?: "Неизвестная ошибка"
             val code = if (details.contains("[")) details.substringAfter("[").substringBefore("]") else ""
             val human = humanError(code, details)
+            
+            // Логируем канал как мертвый
+            if (retryCount >= MAX_RETRIES) {
+                urls.getOrNull(currentIndex)?.let { url ->
+                    getSharedPreferences("tvplayer", MODE_PRIVATE).edit().putLong("dead_$url", System.currentTimeMillis()).apply()
+                    CrashLogger.info("Player", "Канал помечен как мертвый: $url")
+                }
+            }
+            
             b.errorText.text = "Не удалось воспроизвести канал\n\n$human"
             b.errorLayout.visibility = View.VISIBLE
             b.controlsOverlay.visibility = View.GONE
             b.rightControls.visibility = View.GONE
-            b.btnSleepTimer.visibility = View.GONE
+            b.topCenterControls.visibility = View.GONE
             b.leftControls.visibility = View.GONE
             b.btnBug.visibility = View.GONE
             CrashLogger.error("Player", "Не удалось: $details")
@@ -670,17 +775,10 @@ class PlayerActivity : BaseActivity() {
     private fun showControls() {
         b.controlsOverlay.visibility = View.VISIBLE
         b.rightControls.visibility = View.VISIBLE
-        b.btnSleepTimer.visibility = View.VISIBLE
+        b.topCenterControls.visibility = View.VISIBLE
         b.leftControls.visibility = View.VISIBLE
         b.btnBug.visibility = View.VISIBLE
         b.btnPlayPause.post { b.btnPlayPause.requestFocus() }
         resetHideTimeout()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        CrashLogger.info("Player", "Закрытие")
-        stopDebugUpdater()
-        handler.removeCallbacksAndMessages(null); sleepTimer?.cancel(); player?.release(); player = null
     }
 }

@@ -30,14 +30,32 @@
         android:visibility="gone"
         android:orientation="vertical"
         android:elevation="8dp">
-        <TextView
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Выбор канала"
-            android:textColor="#FFFFFF"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            android:padding="16dp" />
+            android:orientation="horizontal"
+            android:padding="16dp"
+            android:gravity="center_vertical">
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Выбор канала"
+                android:textColor="#FFFFFF"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/btnFavFilterPlayer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="☆ Избранное"
+                android:textColor="#FF8A8D93"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:padding="8dp"
+                android:focusable="true"
+                android:clickable="true" />
+        </LinearLayout>
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/channelListRecycler"
             android:layout_width="match_parent"
@@ -129,22 +147,41 @@
             android:focusable="true" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/btnSleepTimer"
+    <LinearLayout
+        android:id="@+id/topCenterControls"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
         android:layout_margin="24dp"
-        android:background="@drawable/button_focus_bg"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="8dp"
-        android:text="Сон: Выкл"
-        android:textColor="#FFFFFF"
-        android:textSize="16sp"
-        android:textStyle="bold"
-        android:clickable="true"
-        android:focusable="true"
-        android:visibility="gone" />
+        android:orientation="horizontal"
+        android:visibility="gone"
+        android:gravity="center_vertical">
+        <TextView
+            android:id="@+id/txtNetwork"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/button_focus_bg"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="8dp"
+            android:text="📶 --"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:layout_marginEnd="8dp"/>
+        <TextView
+            android:id="@+id/btnSleepTimer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/button_focus_bg"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="8dp"
+            android:text="Сон: Выкл"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:clickable="true"
+            android:focusable="true" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/rightControls"

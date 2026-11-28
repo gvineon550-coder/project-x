@@ -5,7 +5,7 @@ import java.io.File
 object CacheManager {
     private const val PREFS = "cache_manager"
     private const val KEY_LAST_CLEANUP = "last_cleanup"
-    private const val MIN_INTERVAL_MS = 6 * 60 * 60 * 1000L // 6 часов
+    private const val MIN_INTERVAL_MS = 6 * 60 * 60 * 1000L
 
     fun maybeCleanup(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -29,9 +29,7 @@ object CacheManager {
 
     private fun performCleanup(context: Context) {
         try {
-            // Правильная очистка кэша картинок
             File(context.cacheDir, "image_cache").deleteRecursively()
-            
             File(context.cacheDir, "doh_cache").deleteRecursively()
             File(context.cacheDir, "ytdlp_tmp").deleteRecursively()
             File(context.cacheDir, "update.apk").delete()
@@ -39,7 +37,6 @@ object CacheManager {
             StreamCache.cleanup(context)
             ThumbCache.evictIfNeeded(context)
 
-            // Удаляем старые файлы в cacheDir (>7 дней)
             val sevenDays = 7L * 24 * 60 * 60 * 1000
             val now = System.currentTimeMillis()
             var oldRemoved = 0
