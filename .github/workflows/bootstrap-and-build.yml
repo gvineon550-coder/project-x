@@ -2350,9 +2350,10 @@ jobs:
                       val input = conn.inputStream
                       val buffer = ByteArray(1024)
                       var totalBytes = 0L
-                      var bytesRead: Int
-                      // Читаем до 1 МБ или 2 секунд
-                      while (input.read(buffer).also { bytesRead = it } != -1) {
+                      var bytesRead = 0
+                      while (true) {
+                          bytesRead = input.read(buffer)
+                          if (bytesRead == -1) break
                           totalBytes += bytesRead
                           if (totalBytes > 1024 * 1024 || (System.currentTimeMillis() - start) > 2000) break
                       }
@@ -2677,7 +2678,18 @@ jobs:
                   override fun run() {
                       val cal = Calendar.getInstance()
                       b.txtClock.text = String.format("%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
-                      clockHandler.postDelayed(this, 15000) // Обновляем сеть и часы реже (раз в 15с)
+                      lifecycleScope.launch(Dispatchers.IO) {
+                          val ping = NetworkUtils.ping()
+                          val speed = NetworkUtils.measureSpeed()
+                          withContext(Dispatchers.Main) {
+                              if (ping > 0) {
+                                  b.txtNetwork.text = String.format("📶 %.0fМбит / %dмс", speed, ping)
+                              } else {
+                                  b.txtNetwork.text = "📶 --"
+                              }
+                          }
+                      }
+                      clockHandler.postDelayed(this, 15000)
                   }
               }
 
@@ -2723,18 +2735,6 @@ jobs:
                   })
 
                   loadInitial()
-                  
-                  lifecycleScope.launch(Dispatchers.IO) {
-                      val ping = NetworkUtils.ping()
-                      val speed = NetworkUtils.measureSpeed()
-                      withContext(Dispatchers.Main) {
-                          if (ping > 0) {
-                              b.txtNetwork.text = String.format("📶 %.0fМбит / %dмс", speed, ping)
-                          } else {
-                              b.txtNetwork.text = "📶 --"
-                          }
-                      }
-                  }
                   clockHandler.post(uiUpdater)
               }
 
@@ -2793,12 +2793,13 @@ jobs:
 
               private fun applyDeadFilterAndShow(channels: List<Channel>, scrollToLast: Boolean) {
                   val now = System.currentTimeMillis()
-                  val deadKeys = prefs.all.filter { (k, v) -> k.startsWith("dead_") && v is Long && now - v < 24*60*60*1000 }
+                  val dayMs = 24L * 60 * 60 * 1000
+                  val deadKeys = prefs.all.filter { (k, v) -> k.startsWith("dead_") && v is Long && now - v < dayMs }
                   val deadUrls = deadKeys.keys.map { it.removePrefix("dead_") }
-                  // Удаляем старые записи
+                  
                   val editor = prefs.edit()
                   var cleaned = false
-                  prefs.all.filter { (k, v) -> k.startsWith("dead_") && v is Long && now - v >= 24*60*60*1000 }.forEach {
+                  prefs.all.filter { (k, v) -> k.startsWith("dead_") && v is Long && now - v >= dayMs }.forEach {
                       editor.remove(it.key)
                       cleaned = true
                   }
@@ -3854,14 +3855,13 @@ jobs:
                       b.channelListPanel.visibility = View.GONE
                   }
                   
-                  // Прокручиваем к текущему каналу (если он в фильтре)
                   val currentUrl = urls.getOrNull(currentIndex)
                   val listPos = channels.indexOfFirst { it.url == currentUrl }
                   if (listPos >= 0) {
                       b.channelListRecycler.scrollToPosition(listPos)
                       b.channelListRecycler.post { b.channelListRecycler.findViewHolderForAdapterPosition(listPos)?.itemView?.requestFocus() }
                   } else {
-                      b.channelListRecycler.post { b.btnFavFilterPlayer.requestFocus() } // Если текущего нет в избранном, фокус на кнопку фильтра
+                      b.channelListRecycler.post { b.btnFavFilterPlayer.requestFocus() }
                   }
               }
 
@@ -4039,7 +4039,6 @@ jobs:
                       val code = if (details.contains("[")) details.substringAfter("[").substringBefore("]") else ""
                       val human = humanError(code, details)
                       
-                      // Логируем канал как мертвый
                       if (retryCount >= MAX_RETRIES) {
                           urls.getOrNull(currentIndex)?.let { url ->
                               getSharedPreferences("tvplayer", MODE_PRIVATE).edit().putLong("dead_$url", System.currentTimeMillis()).apply()
@@ -4144,17 +4143,10 @@ jobs:
           body: |
             ## Сборка #${{ github.run_number }}
 
-            🎯 **Неубиваемость и Удобство**
+            🎯 **Исправления ошибок компиляции**
 
-            **Умная сеть:**
-            - **Индикатор качества:** В главном меню и в плеере появился индикатор скорости и пинга (`📶 12Мбит / 24мс`).
-            - **Автопереподключение:** Если сеть пропала, появляется плашка «Ожидание сети», а как только Wi-Fi возвращается — плеер сам восстанавливает эфир.
-            - **Тест скорости:** В Настройках появилась кнопка замера скорости интернета и пинга до VK.
-
-            **Удобство списка каналов:**
-            - **Фильтр в плеере:** В панели каналов (по ОК) появилась кнопка `★ Избранное`. Позволяет переключаться только по избранным каналам.
-            - **Автоскрытие мертвых:** Если канал падает 3 раза подряд, он исчезает из списка на 24 часа, чтобы не мешать.
-            - **Реальный битрейт:** В панели 🐛 теперь показывается реальная скорость скачивания видеопотока (если VK не отдает данные).
+            - Исправлена ошибка `Operator '<' cannot be applied to 'Long' and 'Int'` в `MainActivity`.
+            - Исправлена ошибка `Variable 'bytesRead' must be initialized` в `NetworkUtils`.
 
             📦 Скачайте APK и установите поверх старой.
           files: ${{ steps.apk.outputs.file }}
