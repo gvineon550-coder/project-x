@@ -38,7 +38,18 @@ class MainActivity : BaseActivity() {
         override fun run() {
             val cal = Calendar.getInstance()
             b.txtClock.text = String.format("%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
-            clockHandler.postDelayed(this, 15000) // Обновляем сеть и часы реже (раз в 15с)
+            lifecycleScope.launch(Dispatchers.IO) {
+                val ping = NetworkUtils.ping()
+                val speed = NetworkUtils.measureSpeed()
+                withContext(Dispatchers.Main) {
+                    if (ping > 0) {
+                        b.txtNetwork.text = String.format("📶 %.0fМбит / %dмс", speed, ping)
+                    } else {
+                        b.txtNetwork.text = "📶 --"
+                    }
+                }
+            }
+            clockHandler.postDelayed(this, 15000)
         }
     }
 
@@ -84,18 +95,6 @@ class MainActivity : BaseActivity() {
         })
 
         loadInitial()
-        
-        lifecycleScope.launch(Dispatchers.IO) {
-            val ping = NetworkUtils.ping()
-            val speed = NetworkUtils.measureSpeed()
-            withContext(Dispatchers.Main) {
-                if (ping > 0) {
-                    b.txtNetwork.text = String.format("📶 %.0fМбит / %dмс", speed, ping)
-                } else {
-                    b.txtNetwork.text = "📶 --"
-                }
-            }
-        }
         clockHandler.post(uiUpdater)
     }
 
@@ -154,12 +153,13 @@ class MainActivity : BaseActivity() {
 
     private fun applyDeadFilterAndShow(channels: List<Channel>, scrollToLast: Boolean) {
         val now = System.currentTimeMillis()
-        val deadKeys = prefs.all.filter { (k, v) -> k.startsWith("dead_") && v is Long && now - v < 24*60*60*1000 }
+        val dayMs = 24L * 60 * 60 * 1000
+        val deadKeys = prefs.all.filter { (k, v) -> k.startsWith("dead_") && v is Long && now - v < dayMs }
         val deadUrls = deadKeys.keys.map { it.removePrefix("dead_") }
-        // Удаляем старые записи
+        
         val editor = prefs.edit()
         var cleaned = false
-        prefs.all.filter { (k, v) -> k.startsWith("dead_") && v is Long && now - v >= 24*60*60*1000 }.forEach {
+        prefs.all.filter { (k, v) -> k.startsWith("dead_") && v is Long && now - v >= dayMs }.forEach {
             editor.remove(it.key)
             cleaned = true
         }

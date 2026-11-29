@@ -540,14 +540,13 @@ class PlayerActivity : BaseActivity() {
             b.channelListPanel.visibility = View.GONE
         }
         
-        // Прокручиваем к текущему каналу (если он в фильтре)
         val currentUrl = urls.getOrNull(currentIndex)
         val listPos = channels.indexOfFirst { it.url == currentUrl }
         if (listPos >= 0) {
             b.channelListRecycler.scrollToPosition(listPos)
             b.channelListRecycler.post { b.channelListRecycler.findViewHolderForAdapterPosition(listPos)?.itemView?.requestFocus() }
         } else {
-            b.channelListRecycler.post { b.btnFavFilterPlayer.requestFocus() } // Если текущего нет в избранном, фокус на кнопку фильтра
+            b.channelListRecycler.post { b.btnFavFilterPlayer.requestFocus() }
         }
     }
 
@@ -725,7 +724,6 @@ class PlayerActivity : BaseActivity() {
             val code = if (details.contains("[")) details.substringAfter("[").substringBefore("]") else ""
             val human = humanError(code, details)
             
-            // Логируем канал как мертвый
             if (retryCount >= MAX_RETRIES) {
                 urls.getOrNull(currentIndex)?.let { url ->
                     getSharedPreferences("tvplayer", MODE_PRIVATE).edit().putLong("dead_$url", System.currentTimeMillis()).apply()

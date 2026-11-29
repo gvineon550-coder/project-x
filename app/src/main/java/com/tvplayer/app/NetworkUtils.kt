@@ -35,9 +35,10 @@ object NetworkUtils {
             val input = conn.inputStream
             val buffer = ByteArray(1024)
             var totalBytes = 0L
-            var bytesRead: Int
-            // Читаем до 1 МБ или 2 секунд
-            while (input.read(buffer).also { bytesRead = it } != -1) {
+            var bytesRead = 0
+            while (true) {
+                bytesRead = input.read(buffer)
+                if (bytesRead == -1) break
                 totalBytes += bytesRead
                 if (totalBytes > 1024 * 1024 || (System.currentTimeMillis() - start) > 2000) break
             }
