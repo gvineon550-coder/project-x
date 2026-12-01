@@ -38,17 +38,6 @@ class MainActivity : BaseActivity() {
         override fun run() {
             val cal = Calendar.getInstance()
             b.txtClock.text = String.format("%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
-            lifecycleScope.launch(Dispatchers.IO) {
-                val ping = NetworkUtils.ping()
-                val speed = NetworkUtils.measureSpeed()
-                withContext(Dispatchers.Main) {
-                    if (ping > 0) {
-                        b.txtNetwork.text = String.format("📶 %.0fМбит / %dмс", speed, ping)
-                    } else {
-                        b.txtNetwork.text = "📶 --"
-                    }
-                }
-            }
             clockHandler.postDelayed(this, 15000)
         }
     }
@@ -96,6 +85,19 @@ class MainActivity : BaseActivity() {
 
         loadInitial()
         clockHandler.post(uiUpdater)
+
+        // Замер скорости сети 1 раз при старте, без фонового мусора
+        lifecycleScope.launch(Dispatchers.IO) {
+            val ping = NetworkUtils.ping()
+            val speed = NetworkUtils.measureSpeed()
+            withContext(Dispatchers.Main) {
+                if (ping > 0) {
+                    b.txtNetwork.text = String.format("📶 %.0fМбит / %dмс", speed, ping)
+                } else {
+                    b.txtNetwork.text = "📶 --"
+                }
+            }
+        }
     }
 
     override fun onResume() {

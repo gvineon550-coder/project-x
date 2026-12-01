@@ -4,10 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.os.Bundle
 import android.os.CountDownTimer
 import android.os.Handler
@@ -36,7 +32,9 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.tvplayer.app.databinding.ActivityPlayerBinding
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.Calendar
@@ -64,29 +62,6 @@ class PlayerActivity : BaseActivity() {
     private var isWaitingForNetwork = false
     private var isFavFilterActive = false
 
-    private val cm by lazy { getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
-    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            if (isWaitingForNetwork) {
-                runOnUiThread {
-                    isWaitingForNetwork = false
-                    b.bufferingText.text = "⏳ Переподключение..."
-                    urls.getOrNull(currentIndex)?.let { StreamCache.invalidate(this@PlayerActivity, it) }
-                    startPlayback()
-                }
-            }
-        }
-        override fun onLost(network: Network) {
-            runOnUiThread {
-                isWaitingForNetwork = true
-                b.bufferingText.text = "📡 Ожидание сети..."
-                b.bufferingText.visibility = View.VISIBLE
-                player?.playWhenReady = false
-                handler.removeCallbacks(stallChecker)
-            }
-        }
-    }
-
     private val hideControlsRunnable = Runnable {
         b.controlsOverlay.visibility = View.GONE
         b.rightControls.visibility = View.GONE
@@ -99,9 +74,9 @@ class PlayerActivity : BaseActivity() {
     private val stallChecker = object : Runnable {
         override fun run() {
             val p = player ?: return
-            if (!p.isPlaying) {
+            if (!p.isPlaying || p.playbackState == Player.STATE_BUFFERING) {
                 lastPlayerPosition = -1L
-                handler.postDelayed(this, 30_000)
+                handler.postDelayed(this, 60_000) // 60 секунд ожидания
                 return
             }
             val pos = p.currentPosition
@@ -113,7 +88,26 @@ class PlayerActivity : BaseActivity() {
                 return
             }
             lastPlayerPosition = pos
-            handler.postDelayed(this, 30_000)
+            handler.postDelayed(this, 60_000)
+        }
+    }
+
+    private val networkCheckRunnable = object : Runnable {
+        override fun run() {
+            if (!isWaitingForNetwork) return
+            lifecycleScope.launch(Dispatchers.IO) {
+                val online = NetworkUtils.isOnline(this@PlayerActivity)
+                withContext(Dispatchers.Main) {
+                    if (online) {
+                        isWaitingForNetwork = false
+                        b.bufferingText.text = "⏳ Переподключение..."
+                        urls.getOrNull(currentIndex)?.let { StreamCache.invalidate(this@PlayerActivity, it) }
+                        startPlayback()
+                    } else {
+                        handler.postDelayed(this@networkCheckRunnable, 3000)
+                    }
+                }
+            }
         }
     }
 
@@ -129,11 +123,6 @@ class PlayerActivity : BaseActivity() {
         b.touchArea.isFocusableInTouchMode = false
 
         setupFocusHighlight()
-
-        val networkRequest = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
-        try { cm.registerNetworkCallback(networkRequest, networkCallback) } catch (_: Exception) {}
 
         names = intent.getStringArrayListExtra("names") ?: emptyList()
         urls = intent.getStringArrayListExtra("urls") ?: emptyList()
@@ -187,7 +176,6 @@ class PlayerActivity : BaseActivity() {
         CrashLogger.info("Player", "Закрытие")
         stopDebugUpdater()
         stopNetworkUpdater()
-        try { cm.unregisterNetworkCallback(networkCallback) } catch (_: Exception) {}
         handler.removeCallbacksAndMessages(null); sleepTimer?.cancel(); player?.release(); player = null
     }
 
@@ -195,10 +183,10 @@ class PlayerActivity : BaseActivity() {
         stopNetworkUpdater()
         networkUpdater = object : Runnable {
             override fun run() {
-                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                lifecycleScope.launch(Dispatchers.IO) {
                     val ping = NetworkUtils.ping()
                     val speed = NetworkUtils.measureSpeed()
-                    withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    withContext(Dispatchers.Main) {
                         if (ping > 0) {
                             b.txtNetwork.text = String.format("📶 %.0fМбит / %dмс", speed, ping)
                         } else {
@@ -574,10 +562,12 @@ class PlayerActivity : BaseActivity() {
         val cached = StreamCache.get(this, channelUrl)
         if (cached != null) { CrashLogger.info("Player", "Кэш ссылки"); play(cached); return }
         if (!NetworkUtils.isOnline(this)) {
-            b.bufferingText.visibility = View.GONE
-            b.errorText.text = humanError("NO_NETWORK", "Нет подключения к интернету.")
-            b.errorLayout.visibility = View.VISIBLE
-            CrashLogger.info("Player", "Нет интернета")
+            isWaitingForNetwork = true
+            b.bufferingText.text = "📡 Ожидание сети..."
+            b.bufferingText.visibility = View.VISIBLE
+            handler.removeCallbacks(networkCheckRunnable)
+            handler.postDelayed(networkCheckRunnable, 3000)
+            CrashLogger.info("Player", "Нет интернета, ждем...")
             return
         }
         lifecycleScope.launch {
@@ -665,7 +655,7 @@ class PlayerActivity : BaseActivity() {
         b.playerView.player = player
         b.btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
         showControls()
-        handler.postDelayed(stallChecker, 30_000)
+        handler.postDelayed(stallChecker, 60_000)
         b.btnQuality.setOnClickListener { showQualityDialog(); resetHideTimeout() }
         b.btnSleepTimer.setOnClickListener { showSleepTimerDialog(); resetHideTimeout() }
         b.btnPlayPause.setOnClickListener {
