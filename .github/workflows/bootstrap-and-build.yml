@@ -2726,7 +2726,6 @@ jobs:
                   loadInitial()
                   clockHandler.post(uiUpdater)
 
-                  // Замер скорости сети 1 раз при старте, без фонового мусора
                   lifecycleScope.launch(Dispatchers.IO) {
                       val ping = NetworkUtils.ping()
                       val speed = NetworkUtils.measureSpeed()
@@ -3393,7 +3392,7 @@ jobs:
                       val p = player ?: return
                       if (!p.isPlaying || p.playbackState == Player.STATE_BUFFERING) {
                           lastPlayerPosition = -1L
-                          handler.postDelayed(this, 60_000) // 60 секунд ожидания
+                          handler.postDelayed(this, 60_000)
                           return
                       }
                       val pos = p.currentPosition
