@@ -86,7 +86,6 @@ class MainActivity : BaseActivity() {
         loadInitial()
         clockHandler.post(uiUpdater)
 
-        // Замер скорости сети 1 раз при старте, без фонового мусора
         lifecycleScope.launch(Dispatchers.IO) {
             val ping = NetworkUtils.ping()
             val speed = NetworkUtils.measureSpeed()

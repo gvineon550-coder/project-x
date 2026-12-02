@@ -76,7 +76,7 @@ class PlayerActivity : BaseActivity() {
             val p = player ?: return
             if (!p.isPlaying || p.playbackState == Player.STATE_BUFFERING) {
                 lastPlayerPosition = -1L
-                handler.postDelayed(this, 60_000) // 60 секунд ожидания
+                handler.postDelayed(this, 60_000)
                 return
             }
             val pos = p.currentPosition
