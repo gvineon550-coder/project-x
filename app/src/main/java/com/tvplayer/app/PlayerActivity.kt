@@ -104,7 +104,7 @@ class PlayerActivity : BaseActivity() {
                         urls.getOrNull(currentIndex)?.let { StreamCache.invalidate(this@PlayerActivity, it) }
                         startPlayback()
                     } else {
-                        handler.postDelayed(this@networkCheckRunnable, 3000)
+                        handler.postDelayed(networkCheckRunnable, 3000)
                     }
                 }
             }
