@@ -1728,7 +1728,7 @@ jobs:
                   val last = prefs.getLong(KEY_LAST_CLEANUP, 0L)
                   val now = System.currentTimeMillis()
                   if (now - last < MIN_INTERVAL_MS) return
-                  
+
                   prefs.edit().putLong(KEY_LAST_CLEANUP, now).apply()
                   Thread { performCleanup(context.applicationContext) }
                       .apply { name = "CacheCleanup"; isDaemon = true }.start()
@@ -1776,11 +1776,11 @@ jobs:
 
                       var cacheSize = 0L
                       context.cacheDir.walkTopDown().forEach { if (it.isFile) cacheSize += it.length() }
-                      
+
                       var filesSize = 0L
                       context.filesDir.walkTopDown().forEach { if (it.isFile) filesSize += it.length() }
                       val filesMb = filesSize / 1024 / 1024
-                      
+
                       if (filesSize > 30 * 1024 * 1024) {
                           CrashLogger.error("Cleanup", "⚠️ filesDir=${filesMb}МБ > 30МБ! Аварийная очистка")
                           ChannelCache.clear(context)
@@ -1799,7 +1799,6 @@ jobs:
 
           cat > app/src/main/java/com/tvplayer/app/TVPlayerApp.kt << 'EOF'
           package com.tvplayer.app
-          import android.content.Context
           import coil.ImageLoader
           import coil.ImageLoaderFactory
           import coil.memory.MemoryCache
@@ -2673,7 +2672,7 @@ jobs:
               private var backPressedTime: Long = 0
               private var needScrollOnResume = false
               private val clockHandler = Handler(Looper.getMainLooper())
-              
+
               private val uiUpdater = object : Runnable {
                   override fun run() {
                       val cal = Calendar.getInstance()
@@ -2726,6 +2725,7 @@ jobs:
                   loadInitial()
                   clockHandler.post(uiUpdater)
 
+                  // Замер скорости сети 1 раз при старте, без фонового мусора
                   lifecycleScope.launch(Dispatchers.IO) {
                       val ping = NetworkUtils.ping()
                       val speed = NetworkUtils.measureSpeed()
@@ -2748,8 +2748,8 @@ jobs:
               }
 
               override fun onDestroy() {
-                  clockHandler.removeCallbacks(uiUpdater)
                   super.onDestroy()
+                  clockHandler.removeCallbacks(uiUpdater)
               }
 
               private fun humanError(code: String, detail: String): String {
@@ -2797,7 +2797,7 @@ jobs:
                   val dayMs = 24L * 60 * 60 * 1000
                   val deadKeys = prefs.all.filter { (k, v) -> k.startsWith("dead_") && v is Long && now - v < dayMs }
                   val deadUrls = deadKeys.keys.map { it.removePrefix("dead_") }
-                  
+
                   val editor = prefs.edit()
                   var cleaned = false
                   prefs.all.filter { (k, v) -> k.startsWith("dead_") && v is Long && now - v >= dayMs }.forEach {
@@ -3136,11 +3136,12 @@ jobs:
 
                   lifecycleScope.launch {
                       DohSettings.setEnabled(this@SettingsActivity, newState)
+                      DohProvider.invalidate()
                       val pyOk = withContext(Dispatchers.IO) { syncPythonDohFlag(newState) }
 
                       if (!pyOk) {
                           DohSettings.setEnabled(this@SettingsActivity, !newState)
-                          if (!newState) DohProvider.invalidate()
+                          DohProvider.invalidate()
                           updateDohToggleUI()
                           Toast.makeText(
                               this@SettingsActivity,
@@ -3420,7 +3421,7 @@ jobs:
                                   urls.getOrNull(currentIndex)?.let { StreamCache.invalidate(this@PlayerActivity, it) }
                                   startPlayback()
                               } else {
-                                  handler.postDelayed(networkCheckRunnable, 3000)
+                                  handler.postDelayed(this@networkCheckRunnable, 3000)
                               }
                           }
                       }
@@ -3451,7 +3452,7 @@ jobs:
                   b.btnRetry.setOnClickListener { b.errorLayout.visibility = View.GONE; retryCount = 0; hasBeenReady = false; startPlayback() }
                   b.btnAspect.setOnClickListener { toggleAspect(); resetHideTimeout() }
                   b.btnShowLog.setOnClickListener { showLogDialog() }
-                  
+
                   b.btnBug.setOnClickListener {
                       if (b.debugPanel.visibility == View.VISIBLE) hideDebugPanel() else showDebugPanel()
                   }
@@ -3472,7 +3473,7 @@ jobs:
                       b.btnFavFilterPlayer.setTextColor(if (isFavFilterActive) Color.parseColor("#FFEB3B") else Color.parseColor("#FF8A8D93"))
                       showChannelList()
                   }
-                  
+
                   startNetworkUpdater()
               }
 
@@ -3501,10 +3502,9 @@ jobs:
                       override fun run() {
                           lifecycleScope.launch(Dispatchers.IO) {
                               val ping = NetworkUtils.ping()
-                              val speed = NetworkUtils.measureSpeed()
                               withContext(Dispatchers.Main) {
                                   if (ping > 0) {
-                                      b.txtNetwork.text = String.format("📶 %.0fМбит / %dмс", speed, ping)
+                                      b.txtNetwork.text = String.format("📶 %dмс", ping)
                                   } else {
                                       b.txtNetwork.text = "📶 --"
                                   }
@@ -3843,7 +3843,7 @@ jobs:
                       if (idx >= 0) { currentIndex = idx; retryCount = 0; hasBeenReady = false; startPlayback() }
                       b.channelListPanel.visibility = View.GONE
                   }
-                  
+
                   val currentUrl = urls.getOrNull(currentIndex)
                   val listPos = channels.indexOfFirst { it.url == currentUrl }
                   if (listPos >= 0) {
@@ -3870,7 +3870,7 @@ jobs:
                   handler.removeCallbacks(hideChannelOverlayRunnable)
                   handler.postDelayed(hideChannelOverlayRunnable, 3000)
                   b.errorLayout.visibility = View.GONE
-                  
+
                   b.bufferingText.visibility = View.VISIBLE
                   b.progress.visibility = View.GONE
 
@@ -4029,14 +4029,14 @@ jobs:
                       val details = errorText ?: "Неизвестная ошибка"
                       val code = if (details.contains("[")) details.substringAfter("[").substringBefore("]") else ""
                       val human = humanError(code, details)
-                      
+
                       if (retryCount >= MAX_RETRIES) {
                           urls.getOrNull(currentIndex)?.let { url ->
                               getSharedPreferences("tvplayer", MODE_PRIVATE).edit().putLong("dead_$url", System.currentTimeMillis()).apply()
                               CrashLogger.info("Player", "Канал помечен как мертвый: $url")
                           }
                       }
-                      
+
                       b.errorText.text = "Не удалось воспроизвести канал\n\n$human"
                       b.errorLayout.visibility = View.VISIBLE
                       b.controlsOverlay.visibility = View.GONE
