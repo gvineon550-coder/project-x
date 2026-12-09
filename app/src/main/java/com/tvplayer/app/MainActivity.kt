@@ -33,7 +33,7 @@ class MainActivity : BaseActivity() {
     private var backPressedTime: Long = 0
     private var needScrollOnResume = false
     private val clockHandler = Handler(Looper.getMainLooper())
-    
+
     private val uiUpdater = object : Runnable {
         override fun run() {
             val cal = Calendar.getInstance()
@@ -86,6 +86,7 @@ class MainActivity : BaseActivity() {
         loadInitial()
         clockHandler.post(uiUpdater)
 
+        // Замер скорости сети 1 раз при старте, без фонового мусора
         lifecycleScope.launch(Dispatchers.IO) {
             val ping = NetworkUtils.ping()
             val speed = NetworkUtils.measureSpeed()
@@ -108,8 +109,8 @@ class MainActivity : BaseActivity() {
     }
 
     override fun onDestroy() {
-        clockHandler.removeCallbacks(uiUpdater)
         super.onDestroy()
+        clockHandler.removeCallbacks(uiUpdater)
     }
 
     private fun humanError(code: String, detail: String): String {
@@ -157,7 +158,7 @@ class MainActivity : BaseActivity() {
         val dayMs = 24L * 60 * 60 * 1000
         val deadKeys = prefs.all.filter { (k, v) -> k.startsWith("dead_") && v is Long && now - v < dayMs }
         val deadUrls = deadKeys.keys.map { it.removePrefix("dead_") }
-        
+
         val editor = prefs.edit()
         var cleaned = false
         prefs.all.filter { (k, v) -> k.startsWith("dead_") && v is Long && now - v >= dayMs }.forEach {

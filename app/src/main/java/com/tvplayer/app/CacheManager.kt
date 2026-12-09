@@ -12,7 +12,7 @@ object CacheManager {
         val last = prefs.getLong(KEY_LAST_CLEANUP, 0L)
         val now = System.currentTimeMillis()
         if (now - last < MIN_INTERVAL_MS) return
-        
+
         prefs.edit().putLong(KEY_LAST_CLEANUP, now).apply()
         Thread { performCleanup(context.applicationContext) }
             .apply { name = "CacheCleanup"; isDaemon = true }.start()
@@ -60,11 +60,11 @@ object CacheManager {
 
             var cacheSize = 0L
             context.cacheDir.walkTopDown().forEach { if (it.isFile) cacheSize += it.length() }
-            
+
             var filesSize = 0L
             context.filesDir.walkTopDown().forEach { if (it.isFile) filesSize += it.length() }
             val filesMb = filesSize / 1024 / 1024
-            
+
             if (filesSize > 30 * 1024 * 1024) {
                 CrashLogger.error("Cleanup", "⚠️ filesDir=${filesMb}МБ > 30МБ! Аварийная очистка")
                 ChannelCache.clear(context)

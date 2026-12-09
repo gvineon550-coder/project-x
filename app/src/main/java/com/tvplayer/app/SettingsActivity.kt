@@ -137,11 +137,12 @@ class SettingsActivity : BaseActivity() {
 
         lifecycleScope.launch {
             DohSettings.setEnabled(this@SettingsActivity, newState)
+            DohProvider.invalidate()
             val pyOk = withContext(Dispatchers.IO) { syncPythonDohFlag(newState) }
 
             if (!pyOk) {
                 DohSettings.setEnabled(this@SettingsActivity, !newState)
-                if (!newState) DohProvider.invalidate()
+                DohProvider.invalidate()
                 updateDohToggleUI()
                 Toast.makeText(
                     this@SettingsActivity,

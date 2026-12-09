@@ -104,7 +104,7 @@ class PlayerActivity : BaseActivity() {
                         urls.getOrNull(currentIndex)?.let { StreamCache.invalidate(this@PlayerActivity, it) }
                         startPlayback()
                     } else {
-                        handler.postDelayed(networkCheckRunnable, 3000)
+                        handler.postDelayed(this@networkCheckRunnable, 3000)
                     }
                 }
             }
@@ -135,7 +135,7 @@ class PlayerActivity : BaseActivity() {
         b.btnRetry.setOnClickListener { b.errorLayout.visibility = View.GONE; retryCount = 0; hasBeenReady = false; startPlayback() }
         b.btnAspect.setOnClickListener { toggleAspect(); resetHideTimeout() }
         b.btnShowLog.setOnClickListener { showLogDialog() }
-        
+
         b.btnBug.setOnClickListener {
             if (b.debugPanel.visibility == View.VISIBLE) hideDebugPanel() else showDebugPanel()
         }
@@ -156,7 +156,7 @@ class PlayerActivity : BaseActivity() {
             b.btnFavFilterPlayer.setTextColor(if (isFavFilterActive) Color.parseColor("#FFEB3B") else Color.parseColor("#FF8A8D93"))
             showChannelList()
         }
-        
+
         startNetworkUpdater()
     }
 
@@ -185,10 +185,9 @@ class PlayerActivity : BaseActivity() {
             override fun run() {
                 lifecycleScope.launch(Dispatchers.IO) {
                     val ping = NetworkUtils.ping()
-                    val speed = NetworkUtils.measureSpeed()
                     withContext(Dispatchers.Main) {
                         if (ping > 0) {
-                            b.txtNetwork.text = String.format("📶 %.0fМбит / %dмс", speed, ping)
+                            b.txtNetwork.text = String.format("📶 %dмс", ping)
                         } else {
                             b.txtNetwork.text = "📶 --"
                         }
@@ -527,7 +526,7 @@ class PlayerActivity : BaseActivity() {
             if (idx >= 0) { currentIndex = idx; retryCount = 0; hasBeenReady = false; startPlayback() }
             b.channelListPanel.visibility = View.GONE
         }
-        
+
         val currentUrl = urls.getOrNull(currentIndex)
         val listPos = channels.indexOfFirst { it.url == currentUrl }
         if (listPos >= 0) {
@@ -554,7 +553,7 @@ class PlayerActivity : BaseActivity() {
         handler.removeCallbacks(hideChannelOverlayRunnable)
         handler.postDelayed(hideChannelOverlayRunnable, 3000)
         b.errorLayout.visibility = View.GONE
-        
+
         b.bufferingText.visibility = View.VISIBLE
         b.progress.visibility = View.GONE
 
@@ -713,14 +712,14 @@ class PlayerActivity : BaseActivity() {
             val details = errorText ?: "Неизвестная ошибка"
             val code = if (details.contains("[")) details.substringAfter("[").substringBefore("]") else ""
             val human = humanError(code, details)
-            
+
             if (retryCount >= MAX_RETRIES) {
                 urls.getOrNull(currentIndex)?.let { url ->
                     getSharedPreferences("tvplayer", MODE_PRIVATE).edit().putLong("dead_$url", System.currentTimeMillis()).apply()
                     CrashLogger.info("Player", "Канал помечен как мертвый: $url")
                 }
             }
-            
+
             b.errorText.text = "Не удалось воспроизвести канал\n\n$human"
             b.errorLayout.visibility = View.VISIBLE
             b.controlsOverlay.visibility = View.GONE
