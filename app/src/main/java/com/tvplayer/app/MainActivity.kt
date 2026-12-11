@@ -18,9 +18,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.tvplayer.app.databinding.ActivityMainBinding
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.util.Calendar
@@ -85,19 +83,6 @@ class MainActivity : BaseActivity() {
 
         loadInitial()
         clockHandler.post(uiUpdater)
-
-        // Замер скорости сети 1 раз при старте, без фонового мусора
-        lifecycleScope.launch(Dispatchers.IO) {
-            val ping = NetworkUtils.ping()
-            val speed = NetworkUtils.measureSpeed()
-            withContext(Dispatchers.Main) {
-                if (ping > 0) {
-                    b.txtNetwork.text = String.format("📶 %.0fМбит / %dмс", speed, ping)
-                } else {
-                    b.txtNetwork.text = "📶 --"
-                }
-            }
-        }
     }
 
     override fun onResume() {

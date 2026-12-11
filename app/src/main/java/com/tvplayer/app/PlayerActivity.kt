@@ -57,7 +57,6 @@ class PlayerActivity : BaseActivity() {
     private var lastPlayerPosition = -1L
     private var sessionStartTime = 0L
     private var debugUpdater: Runnable? = null
-    private var networkUpdater: Runnable? = null
     private var currentSpeedMbps = 0.0
     private var isWaitingForNetwork = false
     private var isFavFilterActive = false
@@ -157,8 +156,6 @@ class PlayerActivity : BaseActivity() {
             b.btnFavFilterPlayer.setTextColor(if (isFavFilterActive) Color.parseColor("#FFEB3B") else Color.parseColor("#FF8A8D93"))
             showChannelList()
         }
-
-        startNetworkUpdater()
     }
 
     override fun onResume() {
@@ -176,33 +173,7 @@ class PlayerActivity : BaseActivity() {
         super.onDestroy()
         CrashLogger.info("Player", "Закрытие")
         stopDebugUpdater()
-        stopNetworkUpdater()
         handler.removeCallbacksAndMessages(null); sleepTimer?.cancel(); player?.release(); player = null
-    }
-
-    private fun startNetworkUpdater() {
-        stopNetworkUpdater()
-        networkUpdater = object : Runnable {
-            override fun run() {
-                lifecycleScope.launch(Dispatchers.IO) {
-                    val ping = NetworkUtils.ping()
-                    withContext(Dispatchers.Main) {
-                        if (ping > 0) {
-                            b.txtNetwork.text = String.format("📶 %dмс", ping)
-                        } else {
-                            b.txtNetwork.text = "📶 --"
-                        }
-                    }
-                }
-                handler.postDelayed(this, 15000)
-            }
-        }
-        handler.post(networkUpdater!!)
-    }
-
-    private fun stopNetworkUpdater() {
-        networkUpdater?.let { handler.removeCallbacks(it) }
-        networkUpdater = null
     }
 
     private fun currentClock(): String {
@@ -394,7 +365,6 @@ class PlayerActivity : BaseActivity() {
 
     override fun exitApp() {
         stopDebugUpdater()
-        stopNetworkUpdater()
         handler.removeCallbacksAndMessages(null)
         sleepTimer?.cancel()
         player?.release()

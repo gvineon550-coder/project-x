@@ -157,18 +157,6 @@
         android:visibility="gone"
         android:gravity="center_vertical">
         <TextView
-            android:id="@+id/txtNetwork"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/button_focus_bg"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="8dp"
-            android:text="📶 --"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:layout_marginEnd="8dp"/>
-        <TextView
             android:id="@+id/btnSleepTimer"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

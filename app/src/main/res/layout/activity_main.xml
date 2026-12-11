@@ -70,15 +70,6 @@
             android:clickable="true"
             android:background="?attr/selectableItemBackground" />
         <TextView
-            android:id="@+id/txtNetwork"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="📶 --"
-            android:textColor="#FF8A8D93"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:paddingHorizontal="12dp" />
-        <TextView
             android:id="@+id/txtClock"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
