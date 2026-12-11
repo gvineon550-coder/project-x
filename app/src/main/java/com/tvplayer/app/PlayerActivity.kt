@@ -71,7 +71,7 @@ class PlayerActivity : BaseActivity() {
     }
     private val hideChannelOverlayRunnable = Runnable { b.channelNameOverlay.visibility = View.GONE }
 
-    private val stallChecker = object : Runnable {
+    private val stallChecker: Runnable = object : Runnable {
         override fun run() {
             val p = player ?: return
             if (!p.isPlaying || p.playbackState == Player.STATE_BUFFERING) {
@@ -92,7 +92,7 @@ class PlayerActivity : BaseActivity() {
         }
     }
 
-    private val networkCheckRunnable = object : Runnable {
+    private val networkCheckRunnable: Runnable = object : Runnable {
         override fun run() {
             if (!isWaitingForNetwork) return
             lifecycleScope.launch(Dispatchers.IO) {
