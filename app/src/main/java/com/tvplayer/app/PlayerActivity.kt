@@ -95,6 +95,7 @@ class PlayerActivity : BaseActivity() {
     private val networkCheckRunnable: Runnable = object : Runnable {
         override fun run() {
             if (!isWaitingForNetwork) return
+            val self = this
             lifecycleScope.launch(Dispatchers.IO) {
                 val online = NetworkUtils.isOnline(this@PlayerActivity)
                 withContext(Dispatchers.Main) {
@@ -104,7 +105,7 @@ class PlayerActivity : BaseActivity() {
                         urls.getOrNull(currentIndex)?.let { StreamCache.invalidate(this@PlayerActivity, it) }
                         startPlayback()
                     } else {
-                        handler.postDelayed(networkCheckRunnable, 3000)
+                        handler.postDelayed(self, 3000)
                     }
                 }
             }
