@@ -504,15 +504,6 @@ jobs:
                       android:clickable="true"
                       android:background="?attr/selectableItemBackground" />
                   <TextView
-                      android:id="@+id/txtNetwork"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:text="📶 --"
-                      android:textColor="#FF8A8D93"
-                      android:textSize="14sp"
-                      android:textStyle="bold"
-                      android:paddingHorizontal="12dp" />
-                  <TextView
                       android:id="@+id/txtClock"
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
@@ -1063,18 +1054,6 @@ jobs:
                   android:orientation="horizontal"
                   android:visibility="gone"
                   android:gravity="center_vertical">
-                  <TextView
-                      android:id="@+id/txtNetwork"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:background="@drawable/button_focus_bg"
-                      android:paddingHorizontal="12dp"
-                      android:paddingVertical="8dp"
-                      android:text="📶 --"
-                      android:textColor="#FFFFFF"
-                      android:textSize="14sp"
-                      android:textStyle="bold"
-                      android:layout_marginEnd="8dp"/>
                   <TextView
                       android:id="@+id/btnSleepTimer"
                       android:layout_width="wrap_content"
@@ -2657,9 +2636,7 @@ jobs:
           import androidx.lifecycle.lifecycleScope
           import androidx.recyclerview.widget.LinearLayoutManager
           import com.tvplayer.app.databinding.ActivityMainBinding
-          import kotlinx.coroutines.Dispatchers
           import kotlinx.coroutines.launch
-          import kotlinx.coroutines.withContext
           import org.json.JSONObject
           import java.io.File
           import java.util.Calendar
@@ -2724,19 +2701,6 @@ jobs:
 
                   loadInitial()
                   clockHandler.post(uiUpdater)
-
-                  // Замер скорости сети 1 раз при старте, без фонового мусора
-                  lifecycleScope.launch(Dispatchers.IO) {
-                      val ping = NetworkUtils.ping()
-                      val speed = NetworkUtils.measureSpeed()
-                      withContext(Dispatchers.Main) {
-                          if (ping > 0) {
-                              b.txtNetwork.text = String.format("📶 %.0fМбит / %dмс", speed, ping)
-                          } else {
-                              b.txtNetwork.text = "📶 --"
-                          }
-                      }
-                  }
               }
 
               override fun onResume() {
@@ -3374,7 +3338,6 @@ jobs:
               private var lastPlayerPosition = -1L
               private var sessionStartTime = 0L
               private var debugUpdater: Runnable? = null
-              private var networkUpdater: Runnable? = null
               private var currentSpeedMbps = 0.0
               private var isWaitingForNetwork = false
               private var isFavFilterActive = false
@@ -3474,8 +3437,6 @@ jobs:
                       b.btnFavFilterPlayer.setTextColor(if (isFavFilterActive) Color.parseColor("#FFEB3B") else Color.parseColor("#FF8A8D93"))
                       showChannelList()
                   }
-
-                  startNetworkUpdater()
               }
 
               override fun onResume() {
@@ -3493,33 +3454,7 @@ jobs:
                   super.onDestroy()
                   CrashLogger.info("Player", "Закрытие")
                   stopDebugUpdater()
-                  stopNetworkUpdater()
                   handler.removeCallbacksAndMessages(null); sleepTimer?.cancel(); player?.release(); player = null
-              }
-
-              private fun startNetworkUpdater() {
-                  stopNetworkUpdater()
-                  networkUpdater = object : Runnable {
-                      override fun run() {
-                          lifecycleScope.launch(Dispatchers.IO) {
-                              val ping = NetworkUtils.ping()
-                              withContext(Dispatchers.Main) {
-                                  if (ping > 0) {
-                                      b.txtNetwork.text = String.format("📶 %dмс", ping)
-                                  } else {
-                                      b.txtNetwork.text = "📶 --"
-                                  }
-                              }
-                          }
-                          handler.postDelayed(this, 15000)
-                      }
-                  }
-                  handler.post(networkUpdater!!)
-              }
-
-              private fun stopNetworkUpdater() {
-                  networkUpdater?.let { handler.removeCallbacks(it) }
-                  networkUpdater = null
               }
 
               private fun currentClock(): String {
@@ -3711,7 +3646,6 @@ jobs:
 
               override fun exitApp() {
                   stopDebugUpdater()
-                  stopNetworkUpdater()
                   handler.removeCallbacksAndMessages(null)
                   sleepTimer?.cancel()
                   player?.release()
@@ -4140,8 +4074,9 @@ jobs:
             - **Убрана паранойя.** Детектор сети переписан на надежный цикл. Если Wi-Fi отвалился, плеер тихо ждет и сам подключается, когда сеть вернется.
             - **Тихие перезапуски.** Если плеер перезапускается автоматически, меню управления больше не выскакивает. Оно появляется только по кнопке.
             - **StallChecker поумнел.** Он больше не дергает плеер, если тот сам находится в состоянии загрузки (буферизации).
-            - **Тест скорости убран из фона.** Он больше не мешает эфиру. В главном меню скорость замеряется 1 раз при запуске, в плеере показывается только пинг.
+            - **Тест скорости и пинг убраны из фона.** Они больше не нагружают сеть и не мешают эфиру.
 
             📦 Скачайте APK и установите поверх старой.
           files: ${{ steps.apk.outputs.file }}
           make_latest: true
+          
