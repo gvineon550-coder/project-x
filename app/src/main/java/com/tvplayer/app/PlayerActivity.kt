@@ -54,7 +54,6 @@ class PlayerActivity : BaseActivity() {
     private val RETRY_DELAY = 2000L
     private var currentResizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
     private val handler = Handler(Looper.getMainLooper())
-    private var lastPlayerPosition = -1L
     private var sessionStartTime = 0L
     private var debugUpdater: Runnable? = null
     private var currentSpeedMbps = 0.0
@@ -70,27 +69,6 @@ class PlayerActivity : BaseActivity() {
     }
     private val hideChannelOverlayRunnable = Runnable { b.channelNameOverlay.visibility = View.GONE }
 
-    private val stallChecker: Runnable = object : Runnable {
-        override fun run() {
-            val p = player ?: return
-            if (!p.isPlaying || p.playbackState == Player.STATE_BUFFERING) {
-                lastPlayerPosition = -1L
-                handler.postDelayed(this, 60_000)
-                return
-            }
-            val pos = p.currentPosition
-            if (lastPlayerPosition == pos && pos > 0) {
-                CrashLogger.info("Player", "Стоп-кадр на ${pos}мс — перерезолв")
-                urls.getOrNull(currentIndex)?.let { StreamCache.invalidate(this@PlayerActivity, it) }
-                handler.removeCallbacks(this)
-                handleError("ERROR[STALL]: Поток замер")
-                return
-            }
-            lastPlayerPosition = pos
-            handler.postDelayed(this, 60_000)
-        }
-    }
-
     private val networkCheckRunnable: Runnable = object : Runnable {
         override fun run() {
             if (!isWaitingForNetwork) return
@@ -102,7 +80,7 @@ class PlayerActivity : BaseActivity() {
                         isWaitingForNetwork = false
                         b.bufferingText.text = "⏳ Переподключение..."
                         urls.getOrNull(currentIndex)?.let { StreamCache.invalidate(this@PlayerActivity, it) }
-                        startPlayback()
+                        startPlayback(silentRestart = true)
                     } else {
                         handler.postDelayed(self, 3000)
                     }
@@ -513,16 +491,18 @@ class PlayerActivity : BaseActivity() {
         if (newIndex in urls.indices) { currentIndex = newIndex; retryCount = 0; hasBeenReady = false; startPlayback() }
     }
 
-    private fun startPlayback() {
+    private fun startPlayback(silentRestart: Boolean = false) {
         if (b.debugPanel.visibility == View.VISIBLE) hideDebugPanel()
         getSharedPreferences("tvplayer", MODE_PRIVATE).edit().putInt("last_channel", currentIndex).apply()
         val chNum = currentIndex + 1
         val chName = names.getOrNull(currentIndex) ?: "Канал"
-        CrashLogger.info("Player", "Открытие #$chNum: $chName")
-        b.channelNameOverlay.text = "$chNum. $chName  ·  ${currentClock()}"
-        b.channelNameOverlay.visibility = View.VISIBLE
-        handler.removeCallbacks(hideChannelOverlayRunnable)
-        handler.postDelayed(hideChannelOverlayRunnable, 3000)
+        if (!silentRestart) {
+            CrashLogger.info("Player", "Открытие #$chNum: $chName")
+            b.channelNameOverlay.text = "$chNum. $chName  ·  ${currentClock()}"
+            b.channelNameOverlay.visibility = View.VISIBLE
+            handler.removeCallbacks(hideChannelOverlayRunnable)
+            handler.postDelayed(hideChannelOverlayRunnable, 3000)
+        }
         b.errorLayout.visibility = View.GONE
 
         b.bufferingText.visibility = View.VISIBLE
@@ -530,7 +510,11 @@ class PlayerActivity : BaseActivity() {
 
         val channelUrl = urls.getOrNull(currentIndex) ?: return
         val cached = StreamCache.get(this, channelUrl)
-        if (cached != null) { CrashLogger.info("Player", "Кэш ссылки"); play(cached); return }
+        if (cached != null) {
+            CrashLogger.info("Player", "Кэш ссылки")
+            play(cached, silentRestart)
+            return
+        }
         if (!NetworkUtils.isOnline(this)) {
             isWaitingForNetwork = true
             b.bufferingText.text = "📡 Ожидание сети..."
@@ -551,7 +535,7 @@ class PlayerActivity : BaseActivity() {
                 return@launch
             }
             StreamCache.put(this@PlayerActivity, channelUrl, direct)
-            play(direct)
+            play(direct, silentRestart)
         }
     }
 
@@ -571,61 +555,82 @@ class PlayerActivity : BaseActivity() {
             .setDefaultRequestProperties(mapOf("Referer" to "https://vk.com/", "Origin" to "https://vk.com"))
     }
 
-    private fun play(m3u8: String) {
+    private fun play(m3u8: String, silentRestart: Boolean = false) {
         player?.release()
-        handler.removeCallbacks(stallChecker)
-        lastPlayerPosition = -1L
         currentSpeedMbps = 0.0
         val dataSource = buildHttpDataSource()
-        val loadControl = DefaultLoadControl.Builder().setBufferDurationsMs(10000, 30000, 1500, 3000).build()
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15000, 45000, 2500, 5000)
+            .build()
         trackSelector = DefaultTrackSelector(this)
-        player = ExoPlayer.Builder(this).setTrackSelector(trackSelector).setLoadControl(loadControl).build().apply {
-            setMediaSource(HlsMediaSource.Factory(dataSource).createMediaSource(MediaItem.fromUri(m3u8)))
-            playWhenReady = true; prepare()
-            addAnalyticsListener(object : AnalyticsListener {
-                override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) {
-                    val elapsed = loadEventInfo.loadDurationMs
-                    val bytes = loadEventInfo.bytesLoaded
-                    if (elapsed > 0 && bytes > 0) {
-                        currentSpeedMbps = (bytes * 8.0 / 1000.0 / 1000.0) / (elapsed / 1000.0)
+        player = ExoPlayer.Builder(this)
+            .setTrackSelector(trackSelector)
+            .setLoadControl(loadControl)
+            .build()
+            .apply {
+                setMediaSource(HlsMediaSource.Factory(dataSource).createMediaSource(MediaItem.fromUri(m3u8)))
+                playWhenReady = true
+                prepare()
+                addAnalyticsListener(object : AnalyticsListener {
+                    override fun onLoadCompleted(
+                        eventTime: AnalyticsListener.EventTime,
+                        loadEventInfo: LoadEventInfo,
+                        mediaLoadData: MediaLoadData
+                    ) {
+                        val elapsed = loadEventInfo.loadDurationMs
+                        val bytes = loadEventInfo.bytesLoaded
+                        if (elapsed > 0 && bytes > 0) {
+                            currentSpeedMbps = (bytes * 8.0 / 1000.0 / 1000.0) / (elapsed / 1000.0)
+                        }
                     }
-                }
-            })
-            addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) {
-                    when (state) {
-                        Player.STATE_BUFFERING -> {
-                            if (!hasBeenReady) {
-                                b.bufferingText.visibility = View.VISIBLE
+                })
+                addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(state: Int) {
+                        when (state) {
+                            Player.STATE_BUFFERING -> {
+                                if (!hasBeenReady) {
+                                    b.bufferingText.visibility = View.VISIBLE
+                                    b.progress.visibility = View.GONE
+                                }
+                            }
+                            Player.STATE_READY -> {
+                                hasBeenReady = true
+                                retryCount = 0
+                                b.bufferingText.visibility = View.GONE
                                 b.progress.visibility = View.GONE
                             }
-                        }
-                        Player.STATE_READY -> {
-                            hasBeenReady = true
-                            b.bufferingText.visibility = View.GONE
-                        }
-                        Player.STATE_ENDED, Player.STATE_IDLE -> {
-                            b.bufferingText.visibility = View.GONE
+                            Player.STATE_ENDED, Player.STATE_IDLE -> {
+                                b.bufferingText.visibility = View.GONE
+                            }
                         }
                     }
-                }
-                override fun onTracksChanged(tracks: Tracks) {
-                    updateQualityButton(tracks); retryCount = 0; b.progress.visibility = View.GONE
-                    CrashLogger.info("Player", "Воспроизведение началось")
-                }
-                override fun onPlayerError(error: PlaybackException) {
-                    super.onPlayerError(error)
-                    CrashLogger.error("Player", "Ошибка: ${error.errorCodeName} (${error.errorCode})")
-                    b.bufferingText.visibility = View.GONE
-                    urls.getOrNull(currentIndex)?.let { StreamCache.invalidate(this@PlayerActivity, it) }
-                    handleError("Ошибка плеера: ${error.errorCodeName}")
-                }
-            })
-        }
+
+                    override fun onTracksChanged(tracks: Tracks) {
+                        updateQualityButton(tracks)
+                        b.progress.visibility = View.GONE
+                        CrashLogger.info("Player", "Воспроизведение началось")
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        super.onPlayerError(error)
+                        CrashLogger.error("Player", "Ошибка: ${error.errorCodeName} (${error.errorCode})")
+                        b.bufferingText.visibility = View.GONE
+                        urls.getOrNull(currentIndex)?.let { StreamCache.invalidate(this@PlayerActivity, it) }
+                        val isBehindLive = error.errorCode == PlaybackException.ERROR_BEHIND_LIVE_WINDOW
+                        if (isBehindLive) {
+                            CrashLogger.info("Player", "Отставание от live-окна — переоткрытие потока")
+                            startPlayback(silentRestart = true)
+                        } else {
+                            handleError("Ошибка плеера: ${error.errorCodeName}", allowRetry = true)
+                        }
+                    }
+                })
+            }
         b.playerView.player = player
         b.btnPlayPause.setImageResource(android.R.drawable.ic_media_pause)
-        showControls()
-        handler.postDelayed(stallChecker, 60_000)
+        if (!silentRestart) {
+            showControls()
+        }
         b.btnQuality.setOnClickListener { showQualityDialog(); resetHideTimeout() }
         b.btnSleepTimer.setOnClickListener { showSleepTimerDialog(); resetHideTimeout() }
         b.btnPlayPause.setOnClickListener {
@@ -670,15 +675,15 @@ class PlayerActivity : BaseActivity() {
     }
 
     private fun handleError(errorText: String? = null, allowRetry: Boolean = true) {
-        handler.removeCallbacks(stallChecker)
         b.bufferingText.visibility = View.GONE
         if (allowRetry && retryCount < MAX_RETRIES) {
             retryCount++
             val delay = RETRY_DELAY * (1L shl (retryCount - 1))
             b.progress.visibility = View.VISIBLE
             CrashLogger.info("Player", "Попытка $retryCount/$MAX_RETRIES через ${delay/1000}с")
-            handler.postDelayed({ startPlayback() }, delay)
+            handler.postDelayed({ startPlayback(silentRestart = true) }, delay)
         } else {
+            player?.stop()
             b.progress.visibility = View.GONE
             val details = errorText ?: "Неизвестная ошибка"
             val code = if (details.contains("[")) details.substringAfter("[").substringBefore("]") else ""
@@ -698,6 +703,7 @@ class PlayerActivity : BaseActivity() {
             b.topCenterControls.visibility = View.GONE
             b.leftControls.visibility = View.GONE
             b.btnBug.visibility = View.GONE
+            b.btnRetry.requestFocus()
             CrashLogger.error("Player", "Не удалось: $details")
         }
     }
